@@ -952,6 +952,41 @@
       return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
+    // Tự động bắt Campaign / Nhóm QC / Tên QC từ link Facebook Ads (UTM)
+    function captureFacebookAdsMeta() {
+      try {
+        const sp = new URLSearchParams(window.location.search);
+        const campaign = sp.get("utm_campaign") || sp.get("campaign_name") || sp.get("campaign") || "";
+        const adset = sp.get("utm_medium") || sp.get("adset_name") || sp.get("adset") || sp.get("nhom_qc") || "";
+        const ad = sp.get("utm_content") || sp.get("ad_name") || sp.get("ad") || sp.get("qc") || sp.get("ten_qc") || "";
+        const source = sp.get("utm_source") || "";
+        const fbclid = sp.get("fbclid") || "";
+
+        if (campaign || adset || ad || source || fbclid) {
+          const meta = { campaign, adset, ad, source, hasFbclid: Boolean(fbclid) };
+          sessionStorage.setItem("tusay_fb_ads_meta", JSON.stringify(meta));
+          return meta;
+        }
+        const cached = sessionStorage.getItem("tusay_fb_ads_meta");
+        return cached ? JSON.parse(cached) : {};
+      } catch (err) {
+        return {};
+      }
+    }
+
+    const FB_ADS_META = captureFacebookAdsMeta();
+
+    function getFacebookAdsTag() {
+      const m = FB_ADS_META || {};
+      const parts = [];
+      if (m.campaign) parts.push(`Campaign: ${m.campaign}`);
+      if (m.adset) parts.push(`Nhóm QC: ${m.adset}`);
+      if (m.ad) parts.push(`Tên QC: ${m.ad}`);
+      if (!parts.length && m.source) parts.push(`Nguồn: ${m.source}`);
+      if (!parts.length && m.hasFbclid) parts.push("FB Ads (fbclid)");
+      return parts.length ? `[${parts.join(" | ")}]` : "";
+    }
+
     const VARIANTS = {
       S6: {
         price: 1350000,
@@ -1232,7 +1267,9 @@
       const name = document.getElementById("cust-name").value.trim();
       const phone = document.getElementById("cust-phone").value.trim();
       const address = document.getElementById("cust-address").value.trim();
-      const note = document.getElementById("cust-note").value.trim();
+      const userNote = document.getElementById("cust-note").value.trim();
+      const adsTag = getFacebookAdsTag();
+      const note = [userNote, adsTag].filter(Boolean).join(" | ");
 
       const v = VARIANTS[state.variant];
       const comboOff = state.qty === 2 ? v.comboDiscount : 0;
