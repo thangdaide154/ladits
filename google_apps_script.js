@@ -1,12 +1,12 @@
 /**
  * ===================================================================
- * GOOGLE APPS SCRIPT - ĐỔ ĐƠN HÀNG TỦ SẤY ROWANTO VỀ TAB "TUSAY"
+ * GOOGLE APPS SCRIPT - ĐỔ ĐƠN HÀNG TỦ SẤY ROWANTO VỀ TAB "1000đ_TS"
  * Spreadsheet ID: 18jrRLYGmE1sjCf634iYyrXo8EUnX0H4eNHaIqzUd6hg
  * 7 cột chuẩn: Thời Gian Đặt | Họ Và Tên | Số Điện Thoại | Địa Chỉ Nhận Hàng | Sản Phẩm & Giá | Ghi Chú | Địa Chỉ IP
  * ===================================================================
  */
 var SPREADSHEET_ID = "18jrRLYGmE1sjCf634iYyrXo8EUnX0H4eNHaIqzUd6hg";
-var TARGET_SHEET_NAME = "TUSAY";
+var TARGET_SHEET_NAME = "1000đ_TS";
 var TELEGRAM_BOT_TOKEN = "";
 var TELEGRAM_CHAT_ID = "";
 
