@@ -933,6 +933,7 @@
               <th class="p-2">SĐT</th>
               <th class="p-2">Sản phẩm</th>
               <th class="p-2">Địa chỉ</th>
+              <th class="p-2">Ghi chú</th>
               <th class="p-2">IP</th>
             </tr>
           </thead>
@@ -952,39 +953,48 @@
       return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
-    // Tự động bắt Campaign / Nhóm QC / Tên QC từ link Facebook Ads (UTM)
-    function captureFacebookAdsMeta() {
-      try {
-        const sp = new URLSearchParams(window.location.search);
-        const campaign = sp.get("utm_campaign") || sp.get("campaign_name") || sp.get("campaign") || "";
-        const adset = sp.get("utm_medium") || sp.get("adset_name") || sp.get("adset") || sp.get("nhom_qc") || "";
-        const ad = sp.get("utm_content") || sp.get("ad_name") || sp.get("ad") || sp.get("qc") || sp.get("ten_qc") || "";
-        const source = sp.get("utm_source") || "";
-        const fbclid = sp.get("fbclid") || "";
+    // Tự động bắt nguồn Ladipage, nguồn Video QC & Tên quảng cáo từ URL (UTM Facebook Ads)
+    const ADS_TRACKING = (function captureAdsTracking() {
+      const storageKey = "tusay_ads_tracking_v1";
+      let stored = {};
+      try { stored = JSON.parse(sessionStorage.getItem(storageKey) || "{}") || {}; } catch (e) {}
 
-        if (campaign || adset || ad || source || fbclid) {
-          const meta = { campaign, adset, ad, source, hasFbclid: Boolean(fbclid) };
-          sessionStorage.setItem("tusay_fb_ads_meta", JSON.stringify(meta));
-          return meta;
+      const qp = new URLSearchParams(window.location.search);
+      const pick = keys => {
+        for (const k of keys) {
+          const v = qp.get(k);
+          if (v && v.trim()) return v.trim();
         }
-        const cached = sessionStorage.getItem("tusay_fb_ads_meta");
-        return cached ? JSON.parse(cached) : {};
-      } catch (err) {
-        return {};
-      }
-    }
+        return "";
+      };
 
-    const FB_ADS_META = captureFacebookAdsMeta();
+      const host = window.location.hostname || "ts.rexin.vn";
+      const utmSource = pick(["ladipage", "ladi_source", "nguon_ladi", "utm_source", "source"]);
+      const hasFbclid = qp.has("fbclid");
+      const hasTtclid = qp.has("ttclid");
+      const detectedChannel = utmSource || (hasFbclid ? "Facebook Ads" : (hasTtclid ? "TikTok Ads" : ""));
+      const landingCurrent = detectedChannel ? `${host} (${detectedChannel})` : `${host} (Truy cập trực tiếp)`;
 
-    function getFacebookAdsTag() {
-      const m = FB_ADS_META || {};
-      const parts = [];
-      if (m.campaign) parts.push(`Campaign: ${m.campaign}`);
-      if (m.adset) parts.push(`Nhóm QC: ${m.adset}`);
-      if (m.ad) parts.push(`Tên QC: ${m.ad}`);
-      if (!parts.length && m.source) parts.push(`Nguồn: ${m.source}`);
-      if (!parts.length && m.hasFbclid) parts.push("FB Ads (fbclid)");
-      return parts.length ? `[${parts.join(" | ")}]` : "";
+      const videoParam = pick(["video", "nguon_video", "video_source", "video_url", "video_name", "video_id", "ad_video", "creative", "vid", "utm_term", "utm_medium"]);
+      const adNameParam = pick(["ad_name", "ten_quang_cao", "ten_qc", "ad", "adname", "utm_content", "utm_campaign", "campaign_name"]);
+
+      const result = {
+        landingSource: detectedChannel ? landingCurrent : (stored.landingSource || landingCurrent),
+        videoSource: videoParam || stored.videoSource || "Chưa gắn tham số video",
+        adName: adNameParam || stored.adName || "Chưa gắn tham số tên QC"
+      };
+
+      try { sessionStorage.setItem(storageKey, JSON.stringify(result)); } catch (e) {}
+      return result;
+    })();
+
+    function buildFormattedNote(customerNote) {
+      return [
+        `Ghi chú KH: ${customerNote || "Không có"}`,
+        `Nguồn ladipage: ${ADS_TRACKING.landingSource}`,
+        `Nguồn video QC: ${ADS_TRACKING.videoSource}`,
+        `Tên quảng cáo: ${ADS_TRACKING.adName}`
+      ].join("\n");
     }
 
     const VARIANTS = {
@@ -1268,8 +1278,7 @@
       const phone = document.getElementById("cust-phone").value.trim();
       const address = document.getElementById("cust-address").value.trim();
       const userNote = document.getElementById("cust-note").value.trim();
-      const adsTag = getFacebookAdsTag();
-      const note = [userNote, adsTag].filter(Boolean).join(" | ");
+      const note = buildFormattedNote(userNote);
 
       const v = VARIANTS[state.variant];
       const comboOff = state.qty === 2 ? v.comboDiscount : 0;
@@ -1297,7 +1306,7 @@
                          `📞 <b>SĐT:</b> ${escapeHtml(phone)}\n` +
                          `📦 <b>Sản phẩm:</b> ${escapeHtml(productText)}\n` +
                          `🏠 <b>Địa chỉ:</b> ${escapeHtml(address)}\n` +
-                         `📝 <b>Ghi chú:</b> ${escapeHtml(note || "Không có")}\n` +
+                         `📝 <b>Ghi chú:</b>\n${escapeHtml(note)}\n` +
                          `🌐 <b>IP:</b> ${escapeHtml(clientIP)}\n` +
                          `⏰ <b>Thời gian:</b> ${escapeHtml(orderTime)}\n` +
                          `━━━━━━━━━━━━━━━━━━━━\n` +
@@ -1321,7 +1330,16 @@
         params.append("product", productText);
         params.append("note", note);
         params.append("ip", clientIP);
-        fetch(sheetUrl, { method: "POST", body: params, mode: "no-cors" }).catch(() => {});
+        fetch(sheetUrl, {
+          method: "POST",
+          body: params,
+          mode: "no-cors",
+          keepalive: true
+        }).catch(() => {
+          try {
+            if (navigator.sendBeacon) navigator.sendBeacon(sheetUrl, params);
+          } catch (err) {}
+        });
       }
 
       try {
@@ -1354,14 +1372,15 @@
       document.getElementById("admin-orders-tbody").innerHTML = orders.length
         ? orders.map(o => `
             <tr>
-              <td class="p-2 whitespace-nowrap">${o.time}</td>
-              <td class="p-2 font-semibold">${o.name}</td>
-              <td class="p-2">${o.phone}</td>
-              <td class="p-2">${o.product}</td>
-              <td class="p-2">${o.address}</td>
-              <td class="p-2">${o.ip}</td>
+              <td class="p-2 whitespace-nowrap align-top">${escapeHtml(o.time)}</td>
+              <td class="p-2 font-semibold align-top">${escapeHtml(o.name)}</td>
+              <td class="p-2 align-top">${escapeHtml(o.phone)}</td>
+              <td class="p-2 align-top">${escapeHtml(o.product)}</td>
+              <td class="p-2 align-top">${escapeHtml(o.address)}</td>
+              <td class="p-2 whitespace-pre-line align-top">${escapeHtml(o.note)}</td>
+              <td class="p-2 align-top">${escapeHtml(o.ip)}</td>
             </tr>`).join("")
-        : `<tr><td colspan="6" class="p-4 text-center text-slate-400">Chưa có đơn hàng nào được lưu.</td></tr>`;
+        : `<tr><td colspan="7" class="p-4 text-center text-slate-400">Chưa có đơn hàng nào được lưu.</td></tr>`;
 
       document.getElementById("admin-modal").classList.remove("hidden");
     }
